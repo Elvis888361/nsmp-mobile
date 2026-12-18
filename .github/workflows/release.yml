@@ -1,0 +1,44 @@
+name: Release Android app
+# Create a release by pushing a version tag:   git tag v1.0.1 && git push --tags
+# Builds the APK and attaches it to a GitHub Release (nsmp-<version>.apk and nsmp-latest.apk).
+# Server address comes from the repo variable API_URL (Settings > Secrets and variables > Actions > Variables).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {contents: write}
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "17"}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable, cache: true}
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - name: Version
+        id: v
+        run: |
+          TAG="${GITHUB_REF_NAME}"; [ "${GITHUB_REF_TYPE}" = tag ] || TAG="v0.0.0-dev"
+          echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: Build
+        run: >
+          flutter build apk --release
+          --build-name="${{ steps.v.outputs.name }}" --build-number="${{ github.run_number }}"
+          --dart-define=API_URL="${{ vars.API_URL || 'https://192.241.183.167' }}"
+      - run: |
+          cp build/app/outputs/flutter-apk/app-release.apk "nsmp-${{ steps.v.outputs.name }}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk nsmp-latest.apk
+      - uses: softprops/action-gh-release@v2
+        if: github.ref_type == 'tag'
+        with:
+          name: NSMP mobile ${{ steps.v.outputs.name }}
+          generate_release_notes: true
+          files: |
+            nsmp-${{ steps.v.outputs.name }}.apk
+            nsmp-latest.apk
